@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Disney+ Data Pipeline</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230D1B2A'/%3E%3Crect x='6' y='18' width='5' height='9' rx='1' fill='%23E8B94A'/%3E%3Crect x='13.5' y='12' width='5' height='15' rx='1' fill='%23E8B94A'/%3E%3Crect x='21' y='6' width='5' height='21' rx='1' fill='%234FB8A8'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --navy-deep:#0D1B2A;
+    --navy-panel:#16283D;
+    --navy-panel-2:#1D3350;
+    --gold:#E8B94A;
+    --gold-dim:#8a712f;
+    --teal:#4FB8A8;
+    --red:#D6534A;
+    --paper:#F4EFE6;
+    --muted:#8A99AC;
+    --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --display: Impact, 'Arial Narrow Bold', 'Helvetica Neue', var(--sans);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, rgba(232,185,74,0.08), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(79,184,168,0.08), transparent 55%),
+      var(--navy-deep);
+    color:var(--paper);
+    font-family:var(--sans);
+    min-height:100vh;
+    padding:36px 24px 60px;
+  }
+  .wrap{max-width:1080px; margin:0 auto;}
+
+  header{margin-bottom:34px;}
+  .eyebrow{
+    font-family:var(--mono); font-size:12px; letter-spacing:0.18em;
+    text-transform:uppercase; color:var(--gold); margin-bottom:10px;
+  }
+  h1{
+    font-family:var(--display); font-weight:900; letter-spacing:0.01em;
+    font-size:clamp(30px,4.4vw,46px); margin:0 0 8px; text-transform:uppercase;
+  }
+  .sub{color:var(--muted); font-size:15px; max-width:660px; line-height:1.5;}
+
+  .filmstrip{display:flex; gap:6px; margin:32px 0 30px; overflow-x:auto; padding:14px 6px 20px; scrollbar-width:none; -ms-overflow-style:none;}
+  .filmstrip::-webkit-scrollbar{display:none; height:0;}
+  .frame{
+    flex:0 0 auto; width:118px; min-height:64px;
+    background:var(--navy-panel); border:1px solid #24405f; border-radius:4px;
+    padding:10px 9px 12px; cursor:pointer; position:relative;
+    transition:transform .18s ease, border-color .18s ease, background .18s ease;
+  }
+  .frame::before, .frame::after{
+    content:""; position:absolute; left:0; right:0; height:6px;
+    background-image:radial-gradient(circle, var(--navy-deep) 2.6px, transparent 2.7px);
+    background-size:14px 6px; background-repeat:repeat-x; opacity:.9;
+  }
+  .frame::before{top:-3px;} .frame::after{bottom:-3px;}
+  .frame:hover{transform:translateY(-2px); border-color:var(--gold-dim);}
+  .frame .num{font-family:var(--mono); font-size:11px; color:var(--muted);}
+  .frame .lbl{font-size:11.5px; font-weight:600; margin-top:4px; line-height:1.3; color:var(--paper); word-break:break-word;}
+  .frame.active{
+    background:linear-gradient(180deg, var(--navy-panel-2), var(--navy-panel));
+    border-color:var(--gold);
+    box-shadow:0 0 0 1px var(--gold), 0 8px 24px -8px rgba(232,185,74,.45);
+  }
+  .frame.active .num{color:var(--gold);}
+  .frame.done .num::after{content:" ✓"; color:var(--teal);}
+
+  .panel{
+    background:var(--navy-panel); border:1px solid #24405f; border-radius:10px;
+    padding:26px 26px 22px;
+  }
+  .panel h2{
+    font-family:var(--mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--muted); margin:0 0 18px;
+  }
+
+  .viz{min-height:220px; display:flex; align-items:flex-start; justify-content:center; padding-top:6px;}
+
+  /* stat view */
+  .stat-grid{display:flex; gap:36px; flex-wrap:wrap; width:100%;}
+  .stat-item{flex:1; min-width:150px;}
+  .stat-num{font-family:var(--display); font-size:44px; color:var(--gold); line-height:1;}
+  .stat-lbl{color:var(--muted); font-size:12.5px; margin-top:6px;}
+  .chip-row{display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; width:100%;}
+  .chip{
+    font-family:var(--mono); font-size:11.5px; background:var(--navy-deep);
+    border:1px solid #2c4a6d; color:#cfe8ff; padding:5px 10px; border-radius:20px;
+  }
+
+  /* table view */
+  table.preview{width:100%; border-collapse:collapse; font-size:13px;}
+  table.preview th{
+    text-align:left; font-family:var(--mono); font-size:10.5px; letter-spacing:.06em;
+    text-transform:uppercase; color:var(--muted); padding:0 10px 8px; border-bottom:1px solid #2c4a6d;
+  }
+  table.preview td{padding:9px 10px; border-bottom:1px solid #1f3752; color:#e7edf4;}
+  table.preview tr:last-child td{border-bottom:none;}
+  .tag{
+    font-family:var(--mono); font-size:11px; padding:2px 8px; border-radius:4px;
+    background:rgba(79,184,168,.15); color:var(--teal); border:1px solid rgba(79,184,168,.35);
+  }
+
+  /* chips (unique values) */
+  .chips-wrap{display:flex; flex-wrap:wrap; gap:10px; width:100%; align-content:flex-start;}
+  .chip-big{
+    font-family:var(--mono); font-size:13px; background:var(--navy-deep);
+    border:1px solid var(--gold-dim); color:var(--gold); padding:8px 14px; border-radius:6px;
+  }
+  .chip-big.empty{color:#5f7188; font-style:italic;}
+  .chip-combo{
+    font-family:var(--mono); font-size:12.5px; background:var(--navy-deep);
+    border:1px solid #2c4a6d; color:#e7edf4; padding:7px 12px; border-radius:6px;
+  }
+  .chip-combo b{color:var(--gold);}
+
+  /* chart canvases */
+  .chart-box{width:100%; height:280px; position:relative;}
+  .dual{display:flex; gap:24px; width:100%;}
+  .dual > div{flex:1;}
+  .dual .chart-box{height:230px;}
+  .dual h3{
+    font-family:var(--mono); font-size:11px; color:var(--muted); text-transform:uppercase;
+    letter-spacing:.08em; margin:0 0 10px; text-align:center;
+  }
+
+  /* ---- Step 1: list -> header + data split ---- */
+  .split-diagram{display:flex; align-items:center; justify-content:center; gap:40px; width:100%; flex-wrap:wrap; padding:0 20px;}
+  .stack-box{
+    background:var(--navy-deep); border:1px solid #24405f; border-radius:8px; padding:18px 22px;
+    min-width:280px;
+  }
+  .stack-box .stack-lbl{font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:12px; text-transform:uppercase; letter-spacing:.06em;}
+  .stack-row{
+    height:22px; border-radius:4px; margin-bottom:6px;
+    font-family:var(--mono); font-size:11px; color:#0D1B2A; display:flex; align-items:center; padding-left:10px;
+    font-weight:700;
+  }
+  .stack-row.hdr{background:var(--gold); width:100%;}
+  .stack-row.dat{background:#2c4a6d; width:92%; color:#cfe8ff;}
+  .stack-more{font-family:var(--mono); font-size:11.5px; color:#5f7188; margin-top:8px;}
+  .split-arrow{
+    font-size:30px; color:var(--gold); flex:0 0 auto; align-self:center;
+  }
+  .split-targets{display:flex; flex-direction:column; gap:14px;}
+  .target-box{
+    background:var(--navy-deep); border:1px solid #24405f; border-radius:8px; padding:16px 22px;
+    display:flex; align-items:center; gap:18px; min-width:300px;
+  }
+  .target-box .t-name{font-family:var(--mono); font-size:14.5px; color:var(--gold); font-weight:700; min-width:104px;}
+  .target-box .t-desc{font-size:12.5px; color:#c9d3e0;}
+  .target-box .t-num{font-family:var(--display); font-size:28px; color:var(--paper);}
+
+  /* ---- Step 2: True/False comparison ---- */
+  .compare-row{display:flex; gap:16px; width:100%; align-items:stretch;}
+  .compare-card{
+    flex:1; background:var(--navy-deep); border:1px solid #24405f; border-radius:8px;
+    padding:14px 16px; position:relative;
+  }
+  .compare-card.on{border-color:var(--gold); box-shadow:0 0 0 1px var(--gold);}
+  .compare-card .cc-title{
+    font-family:var(--mono); font-size:11.5px; margin-bottom:10px; padding-bottom:8px;
+    border-bottom:1px dashed #2c4a6d; color:#c9d3e0;
+  }
+  .compare-card.on .cc-title{color:var(--gold);}
+  .compare-card .cc-title b{color:var(--paper);}
+  .cc-line{font-family:var(--mono); font-size:11px; color:#8fa3bd; margin-bottom:3px;}
+  .cc-extra{
+    margin-top:10px; padding-top:10px; border-top:1px dashed #2c4a6d;
+    font-family:var(--mono); font-size:11.5px; color:var(--gold); font-weight:700;
+  }
+  .cc-extra .small{display:block; font-weight:400; color:#9fb0c4; font-size:10px; margin-top:2px;}
+
+  /* ---- Step 3: waffle grid ---- */
+  .waffle-wrap{width:100%;}
+  .waffle-src{
+    text-align:center; font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px;
+  }
+  .waffle-src b{color:var(--paper);}
+  .waffle-grid{
+    display:grid; grid-template-columns:repeat(20, 1fr); gap:3px; max-width:460px; margin:0 auto;
+  }
+  .waffle-cell{width:100%; padding-bottom:100%; border-radius:2px;}
+  .waffle-legend{display:flex; justify-content:center; gap:28px; margin-top:16px;}
+  .wl-item{display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12.5px;}
+  .wl-swatch{width:12px; height:12px; border-radius:3px;}
+  .wl-num{font-weight:700; color:var(--paper);}
+
+  /* ---- Step 4: column extraction ---- */
+  .extract-wrap{width:100%;}
+  .col-chip-row{display:flex; flex-wrap:wrap; gap:6px; justify-content:center;}
+  .col-chip{
+    font-family:var(--mono); font-size:10.5px; padding:5px 9px; border-radius:5px;
+    background:#1a2c42; color:#5f7188; border:1px solid #24405f;
+  }
+  .col-chip.hit{background:var(--gold); color:#1a1406; border-color:var(--gold); font-weight:700;}
+  .extract-arrow{text-align:center; color:var(--gold); font-family:var(--mono); font-size:11px; margin:12px 0;}
+
+  /* ---- Step 5: rating glossary ---- */
+  .glossary{
+    display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; width:100%; margin-top:18px;
+    padding-top:14px; border-top:1px dashed #24405f;
+  }
+  .gloss-item{display:flex; gap:8px; font-size:11.5px; align-items:baseline;}
+  .gloss-item .g-code{font-family:var(--mono); color:var(--gold); font-weight:700; min-width:64px;}
+  .gloss-item .g-txt{color:#9fb0c4;}
+
+  /* ---- Step 2: iOS-style toggle + real preview ---- */
+  .toggle-header{display:flex; align-items:center; gap:11px; margin-bottom:16px;}
+  .ios-toggle{
+    width:42px; height:24px; border-radius:12px; background:#2c3e52; position:relative;
+    cursor:pointer; flex:0 0 auto; transition:background .2s ease; border:1px solid #24405f;
+  }
+  .ios-toggle.on{background:#3d6b63;}
+  .ios-knob{
+    position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%;
+    background:#e8e4da; transition:transform .2s ease; box-shadow:0 1px 3px rgba(0,0,0,.4);
+  }
+  .ios-toggle.on .ios-knob{transform:translateX(18px); background:#fff;}
+  .toggle-caption{font-family:var(--mono); font-size:12.5px; color:#9fb0c4;}
+  .toggle-caption b{color:var(--paper);}
+  .outcome-box{
+    margin-top:14px; background:var(--navy-deep); border:1px solid #24405f; border-radius:8px;
+    padding:10px 16px; text-align:left; font-family:var(--mono); font-size:12.5px; color:var(--gold);
+    max-width:460px;
+  }
+  .outcome-box .fade{color:#5f7188; font-weight:400; font-size:10.5px; display:block; margin-top:3px;}
+
+  /* ---- Step 9: result cards ---- */
+  .result-cards{display:flex; gap:16px; width:100%; flex-wrap:wrap; justify-content:center;}
+  .result-card{
+    flex:1; min-width:230px; max-width:280px; background:var(--navy-deep);
+    border:1px solid var(--gold-dim); border-radius:8px; padding:14px 16px;
+  }
+  .result-card .rc-title{font-weight:800; font-size:13.5px; color:var(--paper); margin-bottom:8px; line-height:1.3;}
+  .result-card .rc-line{font-family:var(--mono); font-size:11px; color:#9fb0c4; margin-bottom:3px;}
+  .result-card .rc-line b{color:var(--gold);}
+  .result-card .rc-genres{margin-top:8px; display:flex; flex-wrap:wrap; gap:5px;}
+  .rc-genre-chip{
+    font-family:var(--mono); font-size:10px; background:rgba(232,185,74,.12); color:var(--gold);
+    border:1px solid var(--gold-dim); padding:2px 7px; border-radius:10px;
+  }
+  .stat-row-compact{display:flex; gap:28px; margin-bottom:16px; flex-wrap:wrap;}
+  .stat-mini{text-align:left;}
+  .stat-mini .num{font-family:var(--display); font-size:26px; color:var(--paper);}
+  .stat-mini.hl .num{color:var(--gold); font-size:32px;}
+  .stat-mini .lbl{font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-top:2px;}
+
+  .code{
+    background:var(--navy-deep); border:1px solid #24405f; border-radius:7px;
+    padding:8px 11px; font-family:var(--mono); font-size:10.5px; color:#93a8c2;
+    overflow-x:auto; white-space:pre; margin-top:16px;
+    max-width:360px; margin-left:auto; line-height:1.5;
+  }
+  .code-lbl{
+    font-family:var(--mono); font-size:9.5px; letter-spacing:.12em; text-transform:uppercase;
+    color:#5f7188; text-align:right; margin-top:16px; margin-bottom:4px;
+  }
+  .code .fn{color:var(--teal);} .code .cm{color:#48586e;}
+  .desc{margin-top:4px; font-size:13.5px; line-height:1.6; color:#c9d3e0;}
+
+  .navbtns{display:flex; justify-content:space-between; margin-top:26px;}
+  button.nav{
+    font-family:var(--sans); font-weight:700; font-size:13px; letter-spacing:.03em;
+    background:var(--navy-panel); color:var(--paper); border:1px solid #2c4a6d;
+    padding:10px 18px; border-radius:7px; cursor:pointer;
+    transition:background .15s ease, transform .1s ease;
+  }
+  button.nav:hover:not(:disabled){background:var(--navy-panel-2); transform:translateY(-1px);}
+  button.nav:disabled{opacity:.35; cursor:default;}
+  button.nav.primary{background:var(--gold); color:#1a1406; border-color:var(--gold);}
+  button.nav.primary:hover{filter:brightness(1.06);}
+
+  footer{margin-top:34px; color:#5f7188; font-size:12px; font-family:var(--mono);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Disney+ · Junior Analyst Case Study</div>
+    <h1>The Data Pipeline</h1>
+    <p class="sub">Nine cleaning &amp; analysis steps, applied to the full dataset of 1,450 rows.</p>
+  </header>
+
+  <div class="filmstrip" id="filmstrip"></div>
+
+  <div class="panel">
+    <h2 id="panelHeading">Step 1 — Read the file</h2>
+    <div class="viz" id="vizArea"></div>
+    <div class="desc" id="descBlock"></div>
+    <div class="code-lbl">the code</div>
+    <div class="code" id="codeBlock"></div>
+  </div>
+
+  <div class="navbtns">
+    <button class="nav" id="prevBtn">&larr; Previous step</button>
+    <button class="nav primary" id="nextBtn">Next step &rarr;</button>
+  </div>
+
+  <footer>Group 1 — Srinidhi, Chibuike, Mang, Dina &nbsp;·&nbsp; interactive data visualization &nbsp;·&nbsp; source: disney_plus_titles.csv (1,450 rows)</footer>
+</div>
+
+<script>
+const DATA = {"total_rows":1450,"total_cols":12,"header":["show_id","type","title","director","cast","country","date_added","release_year","rating","duration","listed_in","description"],"preview_rows":[{"title":"Duck the Halls: A Mickey Mou\u2026","type":"Movie","year":"2016","rating":"TV-G","duration":"23 min"},{"title":"Ernest Saves Christmas","type":"Movie","year":"1988","rating":"PG","duration":"91 min"},{"title":"Ice Age: A Mammoth Christmas","type":"Movie","year":"2011","rating":"TV-G","duration":"23 min"},{"title":"The Queen Family Singalong","type":"Movie","year":"2021","rating":"TV-PG","duration":"41 min"},{"title":"The Beatles: Get Back","type":"TV Show","year":"2021","rating":"","duration":"1 Season"}],"n_movies":1052,"n_shows":398,"unique_ratings":["TV-G","PG","TV-PG","","PG-13","TV-14","G","TV-Y7","TV-Y","TV-Y7-FV"],"movie_rating_counts":{"G":253,"PG":235,"TV-G":233,"TV-PG":181,"PG-13":66,"TV-14":37,"TV-Y7":36,"TV-Y7-FV":7,"TV-Y":3,"":1},"show_rating_counts":{"TV-PG":120,"TV-Y7":95,"TV-G":85,"TV-Y":47,"TV-14":42,"TV-Y7-FV":6,"":2,"PG":1},"unique_genres_raw":["Animation, Family","Comedy","Animation, Comedy, Family","Musical","Biographical, Documentary","Comedy, Family, Musical"],"top10_genres":{"Family":533,"Comedy":407,"Animation":381,"Action-Adventure":314,"Documentary":174,"Fantasy":158,"Coming of Age":153,"Animals & Nature":130,"Drama":121,"Science Fiction":76},"top10_genres_shows":{"Animation":161,"Action-Adventure":138,"Docuseries":122,"Comedy":119,"Kids":102,"Family":99,"Animals & Nature":78,"Coming of Age":52,"Fantasy":34,"Reality":22},"hist_labels":["0-15","15-30","30-45","45-60","60-75","75-90","90-105","105-120","120-135","135-150","150-165","165-180","180-195"],"hist_counts":[196,34,59,78,38,206,247,101,52,27,8,3,3],"avg_duration":71.9,"count_all":1052,"count_germany":8,"count_germany_2004":2,"germany_2004_genres":{"Comedy":2,"Action-Adventure":1,"Family":1,"Coming of Age":1},"total_data_list_rows":1451,"genre_count_per_movie":{"1":47,"2":233,"3":772},"duration_min":1,"duration_max":183,"duration_median":85.0,"rating_descriptions":{"G":"General Audiences","PG":"Parental Guidance Suggested","PG-13":"Parents Strongly Cautioned (13+)","TV-Y":"Suitable for all children","TV-Y7":"Directed to older children (7+)","TV-Y7-FV":"Older children, fantasy violence","TV-G":"General audience (TV)","TV-PG":"Parental guidance suggested (TV)","TV-14":"Parents strongly cautioned (TV, 14+)"},"final_movies":[{"title":"Around the World in 80 Days","rating":"PG","duration":"121 min","genres":"Action-Adventure, Comedy, Family"},{"title":"Confessions of a Teenage Drama Queen","rating":"PG","duration":"91 min","genres":"Comedy, Coming of Age"}]};
+
+const NAVY = '#0B1F3A', GOLD = '#E8B94A', BLUE = '#1E5AA8', RED = '#D6534A', TEAL = '#4FB8A8';
+
+function commonChartOpts(extra){
+  return Object.assign({
+    responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{display:false} },
+    scales:{
+      x:{ ticks:{color:'#9fb0c4', font:{family:'monospace', size:10.5}}, grid:{color:'#1f3752'} },
+      y:{ ticks:{color:'#9fb0c4', font:{family:'monospace', size:10.5}}, grid:{color:'#1f3752'} }
+    }
+  }, extra||{});
+}
+
+let activeCharts = [];
+function destroyCharts(){ activeCharts=[]; }
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs){
+  const el = document.createElementNS(SVGNS, tag);
+  for(const k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+}
+
+// Generic vertical bar chart drawn as inline SVG. No external deps.
+function barChart(container, labels, values, opts){
+  opts = opts||{};
+  const W = container.clientWidth || 600, H = opts.height || 280;
+  const padL = 42, padR = 14, padT = 24, padB = opts.padB || 46;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxVal = opts.maxVal || Math.max(...values, 1);
+  const minBarPx = opts.minBarPx || 3;
+  const n = values.length;
+  const gap = opts.gap!=null ? opts.gap : Math.min(14, plotW/n*0.28);
+  const barW = plotW/n - gap;
+
+  const svg = svgEl('svg', {viewBox:`0 0 ${W} ${H}`, width:'100%', height:H});
+
+  // gridlines (4)
+  for(let g=0; g<=4; g++){
+    const y = padT + plotH - (plotH*g/4);
+    svg.appendChild(svgEl('line', {x1:padL, x2:W-padR, y1:y, y2:y, stroke:'#1f3752', 'stroke-width':1}));
+  }
+
+  values.forEach((v,i)=>{
+    const x = padL + i*(plotW/n) + gap/2;
+    let h = maxVal>0 ? (v/maxVal)*plotH : 0;
+    if(v>0 && h<minBarPx) h = minBarPx;
+    const y = padT + plotH - h;
+    const color = (opts.colorFn ? opts.colorFn(v,i) : (opts.color||BLUE));
+    const rect = svgEl('rect', {x, y, width:Math.max(barW,2), height:h, fill:color, rx:opts.rx!=null?opts.rx:4});
+    svg.appendChild(rect);
+
+    // value label above bar
+    if(opts.showValues!==false){
+      const t = svgEl('text', {x:x+barW/2, y:y-6, 'text-anchor':'middle', fill:'#e7edf4', 'font-family':'monospace', 'font-size':opts.valFont||11, 'font-weight':'700'});
+      t.textContent = v;
+      svg.appendChild(t);
+    }
+
+    // x label
+    if(labels && labels[i]!==undefined){
+      const lbl = String(labels[i])===''? '(blank)' : labels[i];
+      const t2 = svgEl('text', {x:x+barW/2, y:H-padB+16, 'text-anchor':'middle', fill:'#9fb0c4', 'font-family':'monospace', 'font-size':opts.lblFont||10});
+      if(opts.rotateLabels){
+        t2.setAttribute('transform', `rotate(${opts.rotateLabels} ${x+barW/2} ${H-padB+12})`);
+        t2.setAttribute('text-anchor','end');
+        t2.setAttribute('y', H-padB+14);
+      }
+      t2.textContent = lbl.length > (opts.maxLblLen||12) ? lbl.slice(0,(opts.maxLblLen||12)-1)+'…' : lbl;
+      svg.appendChild(t2);
+    }
+  });
+
+  // y axis line
+  svg.appendChild(svgEl('line', {x1:padL, x2:padL, y1:padT, y2:padT+plotH, stroke:'#2c4a6d', 'stroke-width':1}));
+  svg.appendChild(svgEl('line', {x1:padL, x2:W-padR, y1:padT+plotH, y2:padT+plotH, stroke:'#2c4a6d', 'stroke-width':1}));
+
+  // optional marker line (e.g. average)
+  if(opts.markerFraction!=null){
+    const mx = padL + opts.markerFraction*(plotW/n);
+    svg.appendChild(svgEl('line', {x1:mx, x2:mx, y1:padT-4, y2:padT+plotH, stroke:GOLD, 'stroke-width':2, 'stroke-dasharray':'5,4'}));
+    const t = svgEl('text', {x:mx, y:padT-8, 'text-anchor':'middle', fill:GOLD, 'font-family':'monospace', 'font-size':11, 'font-weight':'700'});
+    t.textContent = opts.markerLabel||'';
+    svg.appendChild(t);
+  }
+
+  container.innerHTML='';
+  container.appendChild(svg);
+}
+
+const steps = [
+  { n:1, lbl:"Read CSV", heading:"Step 1 — Read the file",
+    code:`reader(opened_file)\ndata_header = data_list[0]\ndata = data_list[1:]`,
+    desc:`<b>data_list</b> holds everything CSV reader returns — ${DATA.total_data_list_rows} rows, header included. Slicing splits it into <b>data_header</b> (row 0 alone) and <b>data</b> (everything after).`,
+    render(viz){
+      viz.innerHTML = `<div class="split-diagram">
+        <div class="stack-box">
+          <div class="stack-lbl">data_list (${DATA.total_data_list_rows} rows)</div>
+          <div class="stack-row hdr">row 0 · header</div>
+          <div class="stack-row dat">row 1</div>
+          <div class="stack-row dat">row 2</div>
+          <div class="stack-row dat">row 3</div>
+          <div class="stack-more">… ${DATA.total_rows - 3} more rows</div>
+        </div>
+        <div class="split-arrow">→</div>
+        <div class="split-targets">
+          <div class="target-box">
+            <div class="t-name">data_header</div>
+            <div class="t-num">1</div>
+            <div class="t-desc">row of<br>column names</div>
+          </div>
+          <div class="target-box">
+            <div class="t-name">data</div>
+            <div class="t-num">${DATA.total_rows}</div>
+            <div class="t-desc">rows of<br>actual records</div>
+          </div>
+        </div>
+      </div>`;
+    }
+  },
+  { n:2, lbl:"explore_data()", heading:"Step 2 — Preview the data",
+    code:`explore_data(data, 0, 5, True)`,
+    desc:`<b>rows_and_columns_local</b> is the 4th argument — a simple on/off switch. Try it: flip it on and the summary block appears below.`,
+    render(viz){
+      const rows = DATA.preview_rows.map(r=>`<tr>
+        <td>${r.title}</td><td><span class="tag">${r.type}</span></td><td>${r.year}</td><td>${r.rating||'—'}</td><td>${r.duration}</td>
+      </tr>`).join('');
+      viz.innerHTML = `<div style="width:100%;">
+        <div class="toggle-header">
+          <div class="ios-toggle" id="iosToggle"><div class="ios-knob"></div></div>
+          <div class="toggle-caption">rows_and_columns_local = <b id="toggleStateTxt">False</b></div>
+        </div>
+        <table class="preview">
+          <thead><tr><th>title</th><th>type</th><th>year</th><th>rating</th><th>duration</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="outcome-box" id="outcomeBox" style="display:none;">+ Number of rows: ${DATA.total_rows} &nbsp;·&nbsp; + Number of columns: ${DATA.total_cols}
+          <span class="fade">only printed when rows_and_columns_local is True</span>
+        </div>
+      </div>`;
+
+      let isOn = false;
+      const toggle = document.getElementById('iosToggle');
+      const stateTxt = document.getElementById('toggleStateTxt');
+      const outcome = document.getElementById('outcomeBox');
+      toggle.addEventListener('click', ()=>{
+        isOn = !isOn;
+        toggle.classList.toggle('on', isOn);
+        stateTxt.textContent = isOn ? 'True' : 'False';
+        outcome.style.display = isOn ? 'block' : 'none';
+      });
+    }
+  },
+  { n:3, lbl:"Split by type", heading:"Step 3 — Separate Movies / TV Shows",
+    code:`if show_type.startswith('movie'):\n    disney_movies.append(row)\nelif show_type.startswith('tv'):\n    disney_shows.append(row)`,
+    desc:`Every one of the 1,450 rows is routed into <b>disney_movies</b> (${DATA.n_movies}) or <b>disney_shows</b> (${DATA.n_shows}). Each square below stands for ~14–15 rows.`,
+    render(viz){
+      const total = DATA.n_movies + DATA.n_shows;
+      const nCells = 100;
+      const movieCells = Math.round(DATA.n_movies/total*nCells);
+      let cellsHtml = '';
+      for(let i=0;i<nCells;i++){
+        const color = i < movieCells ? BLUE : GOLD;
+        cellsHtml += `<div class="waffle-cell" style="background:${color}"></div>`;
+      }
+      viz.innerHTML = `<div class="waffle-wrap">
+        <div class="waffle-src">data &nbsp;(<b>${total}</b> rows) &nbsp;splits into two lists →</div>
+        <div class="waffle-grid">${cellsHtml}</div>
+        <div class="waffle-legend">
+          <div class="wl-item"><div class="wl-swatch" style="background:${BLUE}"></div>disney_movies <span class="wl-num">${DATA.n_movies}</span></div>
+          <div class="wl-item"><div class="wl-swatch" style="background:${GOLD}"></div>disney_shows <span class="wl-num">${DATA.n_shows}</span></div>
+        </div>
+      </div>`;
+    }
+  },
+  { n:4, lbl:"Unique values", heading:"Step 4 — Unique ratings (list_of_elements)",
+    code:`list_of_elements(data, 8)\n# scans all 1,450 rows, keeps first-seen order`,
+    desc:`<b>data</b> has 12 columns — <b>rating</b> is column index <b>8</b>. Scanning just that column across all 1,450 rows turns up only <b>${DATA.unique_ratings.length}</b> distinct values.`,
+    render(viz){
+      const chips = DATA.header.map((h,i)=>`<div class="col-chip ${i===8?'hit':''}">${i}: ${h}</div>`).join('');
+      viz.innerHTML = `<div class="extract-wrap">
+        <div class="col-chip-row">${chips}</div>
+        <div class="extract-arrow">↓ &nbsp;column 8 only, all rows&nbsp; ↓</div>
+        <div class="chips-wrap">${DATA.unique_ratings.map(r=>
+          r ? `<div class="chip-big">${r}</div>` : `<div class="chip-big empty">'' (blank)</div>`
+        ).join('')}</div>
+      </div>`;
+    }
+  },
+  { n:5, lbl:"elements_count()", heading:"Step 5 — Rating distribution",
+    code:`elements_count(disney_movies, 8)\n# {'G':253, 'PG':235, 'TV-G':233, ...}`,
+    desc:`Each unique rating, counted across all ${DATA.n_movies} movies and sorted highest → lowest. <b>G</b> narrowly leads <b>PG</b>.`,
+    render(viz){
+      const sortedGlossary = Object.keys(DATA.movie_rating_counts)
+        .filter(code => code && DATA.rating_descriptions[code])
+        .map(code => [code, DATA.rating_descriptions[code]]);
+      viz.innerHTML = `<div style="width:100%;">
+        <div class="chart-box" id="chart2box"></div>
+        <div class="glossary">${sortedGlossary.map(([code,txt])=>
+          `<div class="gloss-item"><span class="g-code">${code}</span><span class="g-txt">${txt}</span></div>`
+        ).join('')}</div>
+      </div>`;
+      const labels = Object.keys(DATA.movie_rating_counts);
+      const vals = Object.values(DATA.movie_rating_counts);
+      barChart(document.getElementById('chart2box'), labels, vals, {
+        colorFn:(v,i)=> i===0?GOLD:NAVY, gap:8
+      });
+    }
+  },
+  { n:6, lbl:"Unique genres", heading:"Step 6 — Unique listed_in values (reused)",
+    code:`list_of_elements(data, 10)\n# genres are still bundled per cell`,
+    desc:"Re-using Step 4's function on column 10 — but almost every value is unique, because cells combine 1, 2, or 3 genres together. Most movies list all 3.",
+    render(viz){
+      const labels = Object.keys(DATA.genre_count_per_movie).map(n=>n+' genre'+(n>1?'s':''));
+      const vals = Object.values(DATA.genre_count_per_movie);
+      viz.innerHTML = `<div style="width:100%;">
+        <div class="chart-box" id="chart6box"></div>
+        <div class="waffle-src" style="margin-top:10px;">e.g. a cell with 3 genres: <b>"${DATA.unique_genres_raw[2]}"</b> — one unique string, three genres</div>
+      </div>`;
+      barChart(document.getElementById('chart6box'), labels, vals, { color:TEAL, gap:40, valFont:13, lblFont:11 });
+    }
+  },
+  { n:7, lbl:"Split + count genres", heading:"Step 7 — Individual genre counts",
+    code:`elements_count(disney_movies, 10, ', ')\nelements_count(disney_shows, 10, ', ')\n# "Animation, Family" -> 2 separate counts`,
+    desc:"Each cell is split on \", \" before counting, so a title listed in 3 genres contributes +1 to each of those 3 bars. Same function, run once on disney_movies and once on disney_shows — top 10 shown for each.",
+    render(viz){
+      viz.innerHTML = `<div class="dual">
+        <div>
+          <h3>disney_movies</h3>
+          <div class="chart-box" id="chart3box"></div>
+        </div>
+        <div>
+          <h3>disney_shows</h3>
+          <div class="chart-box" id="chart3bbox"></div>
+        </div>
+      </div>`;
+      barChart(document.getElementById('chart3box'), Object.keys(DATA.top10_genres), Object.values(DATA.top10_genres), {
+        color:TEAL, gap:6, rotateLabels:-40, padB:64, maxLblLen:14, valFont:9.5, lblFont:8.5, height:230
+      });
+      barChart(document.getElementById('chart3bbox'), Object.keys(DATA.top10_genres_shows), Object.values(DATA.top10_genres_shows), {
+        color:GOLD, gap:6, rotateLabels:-40, padB:64, maxLblLen:14, valFont:9.5, lblFont:8.5, height:230
+      });
+    }
+  },
+  { n:8, lbl:"Convert duration", heading:"Step 8 — Duration distribution & average",
+    code:`duration_conversion(disney_movies, 9)   # "91 min" -> 91\naverage(disney_movies_mod, 9)            # -> 71.9`,
+    desc:`After converting every duration to a number, the average movie runs <b>${DATA.avg_duration} min</b>. Notice the two peaks — short-form specials, then full-length features.`,
+    render(viz){
+      viz.innerHTML = `<div style="width:100%;">
+        <div class="stat-row-compact">
+          <div class="stat-mini"><div class="num">${DATA.duration_min}</div><div class="lbl">min (shortest)</div></div>
+          <div class="stat-mini"><div class="num">${DATA.duration_median}</div><div class="lbl">median</div></div>
+          <div class="stat-mini hl"><div class="num">${DATA.avg_duration}</div><div class="lbl">average</div></div>
+          <div class="stat-mini"><div class="num">${DATA.duration_max}</div><div class="lbl">max (longest)</div></div>
+        </div>
+        <div class="chart-box" id="chart4box"></div>
+      </div>`;
+      const binSize = 15;
+      const avgIdx = DATA.avg_duration/binSize; // fractional bin position
+      barChart(document.getElementById('chart4box'), DATA.hist_labels, DATA.hist_counts, {
+        color:BLUE, gap:2, rotateLabels:-55, padB:56, lblFont:8.5, valFont:8.5,
+        markerFraction:avgIdx, markerLabel:`avg ${DATA.avg_duration}`
+      });
+    }
+  },
+  { n:9, lbl:"filter_data()", heading:"Step 9 — Filter: Germany + 2004",
+    code:`filter_data(row, {5:'Germany'})\nfilter_data(row, {5:'Germany', 7:'2004'})`,
+    desc:`Adding filter conditions one at a time narrows ${DATA.count_all} movies down to just ${DATA.count_germany_2004}. Here are the actual two survivors.`,
+    render(viz){
+      const cards = DATA.final_movies.map(m=>{
+        const chips = m.genres.split(', ').map(g=>`<span class="rc-genre-chip">${g}</span>`).join('');
+        return `<div class="result-card">
+          <div class="rc-title">${m.title}</div>
+          <div class="rc-line">rating: <b>${m.rating}</b></div>
+          <div class="rc-line">duration: <b>${m.duration}</b></div>
+          <div class="rc-genres">${chips}</div>
+        </div>`;
+      }).join('');
+      viz.innerHTML = `<div style="width:100%;">
+        <div class="chart-box" id="chart5abox" style="height:190px;"></div>
+        <div class="result-cards" style="margin-top:18px;">${cards}</div>
+      </div>`;
+      barChart(document.getElementById('chart5abox'),
+        ['All Movies','+ Germany','+ Year 2004'],
+        [DATA.count_all, DATA.count_germany, DATA.count_germany_2004],
+        { colorFn:(v,i)=>[NAVY,BLUE,RED][i], gap:26, minBarPx:4, valFont:13, height:190 }
+      );
+    }
+  }
+];
+
+let idx = 0;
+const filmstrip = document.getElementById('filmstrip');
+steps.forEach((s,i)=>{
+  const el = document.createElement('div');
+  el.className = 'frame'; el.id = 'frame-'+i;
+  el.innerHTML = `<div class="num">STEP ${s.n}</div><div class="lbl">${s.lbl}</div>`;
+  el.addEventListener('click', ()=>render(i));
+  filmstrip.appendChild(el);
+});
+
+function render(i){
+  idx = i;
+  const s = steps[i];
+  steps.forEach((_,j)=>{
+    const f = document.getElementById('frame-'+j);
+    f.classList.toggle('active', j===i);
+    f.classList.toggle('done', j<i);
+  });
+  document.getElementById('panelHeading').textContent = s.heading;
+  document.getElementById('codeBlock').textContent = s.code;
+  document.getElementById('descBlock').innerHTML = s.desc;
+
+  destroyCharts();
+  const viz = document.getElementById('vizArea');
+  s.render(viz);
+
+  document.getElementById('prevBtn').disabled = (i===0);
+  document.getElementById('nextBtn').disabled = (i===steps.length-1);
+  document.getElementById('nextBtn').textContent = (i===steps.length-1) ? 'Finished ✓' : 'Next step →';
+}
+
+document.getElementById('prevBtn').addEventListener('click', ()=>{ if(idx>0) render(idx-1); });
+document.getElementById('nextBtn').addEventListener('click', ()=>{ if(idx<steps.length-1) render(idx+1); });
+
+render(0);
+</script>
+</body>
+</html>
